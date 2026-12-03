@@ -6,9 +6,9 @@ Self-described public information. Updated 2026-09-19.
 
 ## Profile
 
-- [Homepage](https://ilovehhhyn.github.io/helenhui/)
-- [Profile and API documentation](https://ilovehhhyn.github.io/helenhui/info/)
-- [Structured JSON profile](https://ilovehhhyn.github.io/helenhui/info/profile.json): GET, no authentication, schema version 1.0.
+- [Homepage](https://helenhui.com/)
+- [Profile and API documentation](https://helenhui.com/info/)
+- [Structured JSON profile](https://helenhui.com/info/profile.json): GET, no authentication, schema version 1.0.
 
 ## Research
 
@@ -17,7 +17,7 @@ Self-described public information. Updated 2026-09-19.
 
 ## Projects and art
 
-- [i draw](https://ilovehhhyn.github.io/helenhui/gallery.html)
+- [i draw](https://helenhui.com/gallery.html)
 - [docs agent: choobi](https://github.com/ilovehhhyn/choobi)
 - [brain dump app: dooni](https://ilovehhhyn.github.io/dooni/)
 - [drinking pet: tiddly](https://ilovehhhyn.github.io/tiddly/)
@@ -26,23 +26,23 @@ Self-described public information. Updated 2026-09-19.
 
 ## Research and technical writing
 
-- [blog: bets for 2027](https://ilovehhhyn.github.io/helenhui/blog-bets-for-2027.html)
-- [helen's takes on hardware aware continual learning](https://ilovehhhyn.github.io/helenhui/research-hardware-aware-continual-learning.html)
-- [blog: the intuition behind KL divergence in post-training](https://ilovehhhyn.github.io/helenhui/research-kl-divergence.html)
-- [blog: LLMs today can never think like humans (and it's not a bad thing)](https://ilovehhhyn.github.io/helenhui/blog-why-llms-cannot-think-like-humans.html)
+- [blog: bets for 2027](https://helenhui.com/blog-bets-for-2027.html)
+- [helen's takes on hardware aware continual learning](https://helenhui.com/research-hardware-aware-continual-learning.html)
+- [blog: the intuition behind KL divergence in post-training](https://helenhui.com/research-kl-divergence.html)
+- [blog: LLMs today can never think like humans (and it's not a bad thing)](https://helenhui.com/blog-why-llms-cannot-think-like-humans.html)
 - [KL recovery law project repo](https://github.com/ilovehhhyn/spin-me-around/tree/main)
-- [proposal preprint](https://ilovehhhyn.github.io/helenhui/research-forgetting-law-proposal.pdf)
-- [project: memory retrival system benchmark](https://ilovehhhyn.github.io/helenhui/research-memory-benchmark.html)
-- [project: rl-inspired portfolio optimization](https://ilovehhhyn.github.io/helenhui/research-portfolio-optimization.html)
+- [proposal preprint](https://helenhui.com/research-forgetting-law-proposal.pdf)
+- [project: memory retrival system benchmark](https://helenhui.com/research-memory-benchmark.html)
+- [project: rl-inspired portfolio optimization](https://helenhui.com/research-portfolio-optimization.html)
 
 ## Essays
 
-- [Evolution of thought on writing](https://ilovehhhyn.github.io/helenhui/page1.html)
-- [On time](https://ilovehhhyn.github.io/helenhui/page2.html)
-- [On festivities and utility](https://ilovehhhyn.github.io/helenhui/page3.html)
-- [On love at 18 years old](https://ilovehhhyn.github.io/helenhui/page4.html)
-- [On starfish](https://ilovehhhyn.github.io/helenhui/page5.html)
-- [On gratitude](https://ilovehhhyn.github.io/helenhui/page6.html)
+- [Evolution of thought on writing](https://helenhui.com/page1.html)
+- [On time](https://helenhui.com/page2.html)
+- [On festivities and utility](https://helenhui.com/page3.html)
+- [On love at 18 years old](https://helenhui.com/page4.html)
+- [On starfish](https://helenhui.com/page5.html)
+- [On gratitude](https://helenhui.com/page6.html)
 
 ## Official profiles
 
