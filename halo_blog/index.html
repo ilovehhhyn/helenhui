@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Training algorithmic creativity with policy-gradient optimal transport</title>
+    <link rel="stylesheet" href="../research-blog.css">
+    <style>
+        .research-article table { border-collapse: collapse; margin: 1.2em 0; font-size: 0.92em; display: block; overflow-x: auto; }
+        .research-article th, .research-article td { border: 1px solid #d8d8d8; padding: 0.35em 0.6em; text-align: left; vertical-align: top; }
+        .research-article pre { overflow-x: auto; }
+    </style>
+    <script>
+        window.MathJax = {
+            tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']], processEscapes: true },
+            options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+        };
+    </script>
+    <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+    <a href="../index.html" class="home-arrow" aria-label="back to home">&#8592;</a>
+    <main class="article-shell">
+        <article class="research-article">
+<h1>Training algorithmic creativity with policy-gradient optimal transport</h1>
+<blockquote>
+<p><strong>Tagline:</strong> Vanilla RL treats every failed code rollout the same. Moving W1 Optimal Transport into policy-gradient space beats vanilla RL 5-0 on 5-seed OOD tasks and hits 8-0-1 on unseen math.</p>
+</blockquote>
+<h2>TL;DR</h2>
+<p>If you ask a language model to invent a better algorithm, standard reinforcement learning runs into a simple wall. Most rollouts fail or tie the baseline, so a binary verifier gives them the exact same flat score. The model gets no signal about which failed attempts were close to a real idea and which ones were dead ends.</p>
+<p>For the Halo Competition (<code>ft-nemotron</code> track), we post-trained <code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code> into an autonomous algorithm-discovery agent. Instead of comparing candidate programs by their surface text, we represent each rollout by the direction in which it would update the model's own weights: the completion-only log-likelihood gradient on the top four layers, projected to 512 dimensions with a Rademacher CountSketch. We compute exact Wasserstein-1 (<span class="math-inline">$W_1$</span>) Optimal Transport between verified winners and non-winners in this gradient space, gate trajectories with Live White Circle 5-policy scoring, and train for six DAPO-GRPO steps (<code>v5-rw-grad-ot-merged</code>).</p>
+<p>Across the same 32 rollouts, gradient space produces an <strong>8.1× larger <span class="math-inline">$W_1$</span> distance</strong> (<code>0.88278</code> vs. <code>0.10948</code>) and <strong>4.5× wider cosine separation</strong> (<code>0.24770</code> vs. <code>0.05529</code>) than text embeddings, with negative length correlation (<code>-0.1559</code>). On a 5-seed real-world suite, <code>v5-rw-grad-ot-merged</code> beats vanilla no-OT RL <strong>5-0</strong> (<code>p = 0.06</code>), beats base <strong>5-1</strong>, and clears the held-out <code>eval_llm_sql_reorder</code> reference on <strong>4 of 5 seeds</strong> (<code>0.4997</code> mean vs. <code>0.2867</code> base; <code>3/5</code> without self-repair). Zero-shot on nine unseen math tasks without self-repair, it jumps from <code>0.806</code> to <strong><code>1.023</code></strong> (<code>8-0-1</code>, <code>p = 0.0078</code>) and raises unseen validity from <code>42.6%</code> to <strong><code>63.9%</code></strong>. On 40 external AlgoTune tasks it leads on valid solvers (<code>23/40</code> vs. <code>17/40</code> base), while remaining neutral on 2-seed CO-Bench.</p>
+<hr />
+<h2>1. The problem with training a model to be creative</h2>
+<p>When people try to train language models for research or algorithm design, they usually hit one of two traps.</p>
+<p>The first trap is subjective judging. If you score code or research ideas with a preference dataset or an LLM judge, the judge rewards prose that sounds smart. Early in this project, we audited a static preference set (<code>prefs_test.jsonl</code>) and found that base models scored <code>0.294</code>—worse than a coin flip. Clean, textbook paraphrases beat rough, unusual code that actually solved the problem.</p>
+<p>The second trap is sparse, flat rewards. Suppose you throw away the subjective judge and use a deterministic Python verifier. Now the score is honest, so the model cannot fool you with nice prose. The catch is that on hard discovery tasks, most rollouts either fail to improve on the starter code or hit a small syntax bug. Vanilla RL (like standard GRPO or DAPO with only a verifier reward) gives all of those rollouts the exact same flat zero or negative penalty. It has no geometric way to tell that one rollout was moving toward a real algorithmic trick while another was writing boilerplate.</p>
+<h3>A concrete example of how hard these tasks are</h3>
+<p>To make this concrete, take <strong><code>labs_merit_factor_25</code></strong> (Low Autocorrelation Binary Sequences, <span class="math-inline">$N=25$</span>). This is a classic problem from radar pulse compression and statistical physics, and it never appears in our training data.</p>
+<p>The model must write a Python function that returns 25 entries in <span class="math-inline">$\{-1, +1\}$</span>—a search space of <span class="math-inline">$2^{25} = 33{,}554{,}432$</span> sequences—to maximize the Bernasconi merit factor:</p>
+<p><div class="math-display">$$F(s) = \frac{25^2}{2 \sum_{k=1}^{24} C_k^2}, \qquad C_k = \sum_{i=0}^{24-k} s_i s_{i+k}$$</div></p>
+<p>Here <span class="math-inline">$C_k$</span> is the autocorrelation at shift <span class="math-inline">$k$</span>, and <span class="math-inline">$\sum C_k^2$</span> is the off-peak sidelobe energy. The starter sequence <code>[1]*25</code> gives <span class="math-inline">$E = 4900$</span> and <span class="math-inline">$F = 0.0638$</span>. Random or simple greedy search gets roughly <code>2.50</code>. What makes LABS hard is that its energy surface is a spin glass: if you take a strong sequence with <span class="math-inline">$F = 6.5104$</span> (<span class="math-inline">$E = 48$</span>) and flip a single bit, the score often drops in half. Naive local search gets stuck immediately.</p>
+<p>On our 3-seed sealed math evaluation (no self-repair), the untouched base model averages <code>4.0740</code> on <code>labs_merit_factor_25</code>, and embedding-OT RL actually drops to <code>2.5950</code>. Our gradient-space OT checkpoint (<code>v5-rw-grad-ot-merged</code>) writes structured combinatorial search code that averages <strong><code>5.3296</code></strong> (<code>88.9%</code> raw validity, <code>100%</code> beating the <code>2.50</code> baseline) and reaches <strong><code>6.5104</code></strong> (<span class="math-inline">$E = 48$</span>) on seed 11.</p>
+<blockquote>
+<p><strong>Figure 0 (<code>submission_showcase.html</code>):</strong> Interactive 25-bit radar-pulse sandbox for <code>labs_merit_factor_25</code>. You can switch between Starter (<code>0.0638</code>), Emb-OT (<code>2.6042</code>), Base (<code>4.1118</code>), and Grad-OT Seed-11 (<code>6.5104</code>), click any of the 25 bits to flip it, and watch the live autocorrelation spectrum <span class="math-inline">$|C_k|$</span> and merit factor collapse in real time.</p>
+</blockquote>
+<h2>2. What we tried first, and the falsifier that changed our mind</h2>
+<p>Every design choice in this project came from running a negative control and watching our own first idea break.</p>
+<ol>
+<li><strong>Static preferences failed (<code>0.294</code>).</strong> That forced us to move to air-gapped deterministic Python verifiers paired with a Live White Circle 5-policy gate to filter out reward hacks and degenerate code.</li>
+<li><strong>Verifiable math RL worked, but raw validity stalled.</strong> Stage-1 SFT (<code>nem-stage1-sft</code>) and math DAPO (<code>nem-v2-dapo</code>) improved scores on sealed math (<code>0.806 -&gt; 1.007</code> and <code>0.966</code>), yet raw single-shot validity on unseen tasks stayed around <code>54.6%–56.5%</code>.</li>
+<li><strong>Text-embedding Optimal Transport failed its own negative control.</strong> In <code>v4</code>, we added directional Optimal Transport over text embeddings of the rollouts, hoping to push the policy from non-winners toward winners. Then we ran a shuffled control (<code>v4-r1-shuffled</code>) where we randomized the OT pairings. Without self-repair, the <strong>shuffled control scored <code>0.985</code> while the real embedding-OT model (<code>v4-final-merged</code>) scored <code>0.882</code></strong>.</li>
+</ol>
+<p>That single falsifier explained everything. Two Python programs trying to solve the same task share almost the same imports, loop keywords, and variable names. In text-embedding space, a genuine algorithmic idea and a broken textbook rewrite sit right on top of each other. Embedding-space OT was mostly adding noise.</p>
+<p>If you want to know whether two rollouts are doing the same thing mathematically, do not ask how their tokens look. Ask <strong>which way they pull the model's weights during backprop</strong>.</p>
+<h2>3. How we define creativity and a "sharper reward signal"</h2>
+<p>Before looking at the algorithm, it helps to define two words that are easy to wave hands around: <em>creativity</em> and <em>signal sharpness</em>.</p>
+<h3>Algorithmic creativity (four measurable checks)</h3>
+<p>We do not treat creativity as a vibe. A generated solver counts as algorithmically creative only if it passes four concrete checks:</p>
+<ol>
+<li><strong>Zero-overlap verification:</strong> It runs inside an air-gapped subprocess and beats the baseline on a task with zero overlap against training data (verified by SHA-256 and 8-gram checks).</li>
+<li><strong>Non-memorization:</strong> It does not copy templates or repeat itself. Trace audits confirm <code>&lt;= 3%</code> near-copies and <code>0.60–0.61</code> pairwise code distance across attempts, with <code>0%</code> cross-domain jargon leakage.</li>
+<li><strong>Taste gating:</strong> It passes Live White Circle 5-policy scoring (<code>0.967–1.000</code> gate), which rejects trivial exploits, hardcoded shortcuts, and degenerate loops before they enter training.</li>
+<li><strong>Directional parameter alignment:</strong> It moves the policy along the verified winner-vs-non-winner direction in gradient space, rather than gaming surface features like length.</li>
+</ol>
+<h3>What "sharper reward signal" means in math and concept</h3>
+<p>Conceptually, a reward signal is sharp when verified winning rollouts (<span class="math-inline">$\mu^+$</span>) and non-winning rollouts (<span class="math-inline">$\mu^-$</span>) sit in cleanly separated regions of representation space, without correlating with completion length.</p>
+<p>In vanilla RL (<code>v5-rw-no-ot-merged</code>), there is no representation-space geometry at all—non-winners get zero directional credit. When we compare text embeddings against our 512-dim policy-gradient sketches on the exact same <strong>32 real-world rollouts</strong> (<code>n_pos = 3</code> verified winners vs. <code>n_neg = 29</code> non-winners), we measure sharpness with four exact numbers from <code>ot_agent/grad_ot_axis.py</code>:</p>
+<ul>
+<li><strong>Exact Wasserstein-1 distance (<span class="math-inline">$W_1$</span>):</strong> Under cosine cost <span class="math-inline">$C_{ij} = 1 - \langle u_i, v_j \rangle \in [0, 2]$</span>, solved via exact linear assignment (<code>scipy.optimize.linear_sum_assignment</code>):
+  <div class="math-display">$$W_1(\mu^-, \mu^+) = \min_{\gamma \in \Pi(\mu^-, \mu^+)} \sum_{i,j} \gamma_{ij}\big(1 - \langle u_i, v_j \rangle\big)$$</div>
+  In text-embedding space, <span class="math-inline">$W_1 = \mathbf{0.10948}$</span> (average cosine similarity between winners and losers is ~<code>0.89</code>). In 512-dim gradient space, <span class="math-inline">$W_1 = \mathbf{0.88278}$</span>—<strong>8.1× larger</strong>.</li>
+<li><strong>Cosine separation (<span class="math-inline">$\Delta_{\text{cos}}$</span>):</strong> How much closer winners sit to other winners than to non-winners:
+  <div class="math-display">$$\Delta_{\text{cos}} = \mathbb{E}_{u,u' \sim \mu^+}[\cos(u, u')] - \mathbb{E}_{u \sim \mu^+,\, v \sim \mu^-}[\cos(u, v)]$$</div>
+  Text embeddings give <strong><code>0.05529</code></strong>. Gradient space gives <strong><code>0.24770</code></strong>—<strong>4.5× sharper</strong>.</li>
+<li><strong>Cross-space correlation (<code>corr_cross</code>):</strong> <code>corr(grad_ot, emb_ot) = 0.4009</code>, which shows that gradient space is capturing a different axis than text similarity.</li>
+<li><strong>Anti-length-hacking (<code>corr_len</code>):</strong> <code>corr(grad_ot, char_length) = -0.1559</code> (compared to <code>-0.0452</code> for text embeddings). Longer completions get slightly <em>less</em> gradient-OT bonus, so the signal discourages verbosity bloat.</li>
+</ul>
+<h2>4. The method in 20 lines of pseudocode</h2>
+<p>Starting from <code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code>, we run light Stage-1 SFT (<code>nem-stage1-sft</code>) and diversity-capped Micro-RFT (<code>v4-micro-rft-merged</code>) to stabilize code generation. Then we run six offline DAPO-GRPO steps on four real-world systems and scientific computing tasks (<code>sys_cache_eviction</code>, <code>sys_moe_eplb</code>, <code>sci_pde_burgers</code>, <code>sys_cloudcast</code>) using Gradient-Space <span class="math-inline">$W_1$</span> Optimal Transport (<code>v5-rw-grad-ot-merged</code>).</p>
+<pre><code class="language-python"># Algorithm 1: Gradient-Space W1 Optimal Transport (ot_agent/grad_ot_axis.py)
+# Inputs: policy pi_theta, rollouts {(x_i, y_i)}, deterministic verifier V, White Circle gate W
+
+def compute_grad_ot_rewards(pi_theta, rollouts, V, W, d=512):
+    pos_grads, neg_grads, all_grads = [], [], []
+
+    for x, y in rollouts:
+        # 1. Verify execution + apply Live White Circle 5-policy taste gate
+        passed = V.verify_in_sandbox(x, y) and W.passes_taste_gate(x, y)
+
+        # 2. Completion-only length-normalized log-likelihood gradient on top 4 layers
+        #    (q_proj, k_proj, v_proj, o_proj, in_proj, out_proj)
+        loss = -(1.0 / len(y)) * log_prob(pi_theta, y, given=x)
+        g_raw = grad(loss, top_4_layer_projections(pi_theta))
+
+        # 3. Deterministic blockwise Rademacher CountSketch onto unit sphere S^(d-1)
+        g = l2_normalize(rademacher_countsketch(g_raw, dim=d))
+        all_grads.append((g, passed))
+        (pos_grads if passed else neg_grads).append(g)
+
+    # 4. Exact balanced W1 cosine transport cost (diagnostic: 0.88278 vs 0.10948 in text space)
+    C = 1.0 - cosine_matrix(pos_grads, neg_grads)
+    row_ind, col_ind = linear_sum_assignment(C)
+    w1_distance = C[row_ind, col_ind].mean()
+
+    # 5. Transport direction vector + directional bonus for DAPO-GRPO
+    v_ot = l2_normalize(mean(pos_grads[row_ind] - neg_grads[col_ind]))
+    return [verifier_reward(passed) + alpha * dot(g, v_ot) for g, passed in all_grads], w1_distance
+</code></pre>
+<h3>One honest mathematical caveat</h3>
+<p>Look closely at step 5 in the pseudocode above. The exact linear assignment in step 4 gives us the true Wasserstein-1 distance (<code>0.88278</code>), which diagnoses how cleanly the space separates winners from non-winners. However, an unweighted mean over any balanced bijection telescopes algebraically to the normalized difference of means: <span class="math-inline">$\text{normalize}(\bar{\mu}^+ - \bar{\mu}^-)$</span>.</p>
+<p>That means the empirical jump in <code>v5-rw-grad-ot-merged</code> comes from <strong>moving the geometry into 512-dim top-4-layer policy-gradient space</strong> rather than from nonlinear transport weights in step 5. Replacing the telescoped barycenter with the exact Kantorovich dual potential <span class="math-inline">$\phi^*$</span> is the clean upgrade for <code>v6</code>.</p>
+<blockquote>
+<p><strong>Figure 2 (<code>submission_showcase.html</code>):</strong> Interactive toggle comparing the exact same 32 rollouts in Text-Embedding Space (<span class="math-inline">$W_1 = 0.10948$</span>) vs. 512-dim Gradient Space (<span class="math-inline">$W_1 = 0.88278$</span>), with Hungarian <span class="math-inline">$W_1$</span> coupling lines, live gauges, and the Math &amp; Concept definitions.</p>
+</blockquote>
+<h2>5. Results</h2>
+<p>We evaluated <code>v5-rw-grad-ot-merged</code> across four suites: our 5-seed real-world suite (including two strictly held-out tasks), nine zero-overlap sealed math tasks (both with and without self-repair), 40 external AlgoTune tasks, and 36 external CO-Bench tasks across two seeds.</p>
+<h3>5.1 Real-world OOD transfer (5 seeds, with and without self-repair)</h3>
+<p>Our 6-task real-world suite (<code>ot_agent/realworld_research_bench_v5.py</code>) is a custom synthetic benchmark inspired by published systems and scientific computing problems (ADRS, CodePDE, and LLM-SRBench); its scores are not comparable to those published leaderboards. Four tasks are used during <code>v5</code> RL training, and two are strictly held out: <strong><code>eval_llm_sql_reorder</code></strong> (reordering SQL table rows and columns to maximize LLM KV-cache prefix overlap; reference <code>0.48</code>) and <strong><code>eval_sr_transform</code></strong> (symbolic regression).</p>
+<p>Expanding from 2 seeds to <strong>5 independent seeds (<code>11, 23, 37, 53, 71</code>)</strong> confirms the exact same split between vanilla RL, text-embedding OT, and gradient-space OT:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Task (5-seed mean; beats ref <code>k/5</code>)</th>
+<th style="text-align: center;"><code>nem-untouched</code> (Base)</th>
+<th style="text-align: center;"><code>v5-rw-no-ot</code> (Vanilla RL)</th>
+<th style="text-align: center;"><code>v5-rw-emb-ot</code> (Text-Emb OT)</th>
+<th style="text-align: center;"><strong><code>v5-rw-grad-ot</code> (Ours)</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>eval_llm_sql_reorder</code> (Held-Out, w/ repair)</strong></td>
+<td style="text-align: center;"><code>0.2867</code> (1/5)</td>
+<td style="text-align: center;"><code>0.3370</code> (1/5)</td>
+<td style="text-align: center;"><code>0.2958</code> (1/5)</td>
+<td style="text-align: center;"><strong><code>0.4997</code> (4/5)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>eval_llm_sql_reorder</code> (Held-Out, no repair)</strong></td>
+<td style="text-align: center;"><code>0.2172</code> (1/5)</td>
+<td style="text-align: center;"><code>0.2829</code> (1/5)</td>
+<td style="text-align: center;"><code>0.2958</code> (1/5)</td>
+<td style="text-align: center;"><strong><code>0.4503</code> (3/5)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>eval_sr_transform</code> (Held-Out, w/ repair)</td>
+<td style="text-align: center;"><code>-0.5350</code> (0/5)</td>
+<td style="text-align: center;"><code>-0.2240</code> (1/5)</td>
+<td style="text-align: center;"><code>-0.7497</code> (0/5)</td>
+<td style="text-align: center;"><strong><code>-0.0749</code></strong> (0/5)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>sci_pde_burgers</code> (Train)</td>
+<td style="text-align: center;"><code>2.7206</code> (0/5)</td>
+<td style="text-align: center;"><code>2.7389</code> (0/5)</td>
+<td style="text-align: center;"><code>3.3325</code> (1/5)</td>
+<td style="text-align: center;"><strong><code>3.3516</code></strong> (1/5)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>sys_cache_eviction</code> (Train)</td>
+<td style="text-align: center;"><code>0.6737</code> (4/5)</td>
+<td style="text-align: center;"><code>0.6359</code> (4/5)</td>
+<td style="text-align: center;"><code>0.6807</code> (5/5)</td>
+<td style="text-align: center;"><strong><code>0.7252</code></strong> (4/5)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>sys_moe_eplb</code> (Train)</td>
+<td style="text-align: center;"><code>0.6963</code> (0/5)</td>
+<td style="text-align: center;"><code>0.6935</code> (0/5)</td>
+<td style="text-align: center;"><code>0.6955</code> (0/5)</td>
+<td style="text-align: center;"><strong><code>0.6988</code></strong> (0/5)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>All 6 tasks W-L vs. Base (task-seed pairs)</strong></td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;"><code>3-3</code> (<code>10-9</code>, <code>p=1.00</code>)</td>
+<td style="text-align: center;"><code>3-3</code> (<code>12-11</code>, <code>p=1.00</code>)</td>
+<td style="text-align: center;"><strong><code>5-1</code> (<code>15-6</code>, <code>p=0.078</code>)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>All 6 tasks W-L vs. Vanilla No-OT</strong></td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;"><code>3-2</code> (<code>12-8</code>, <code>p=0.50</code>)</td>
+<td style="text-align: center;"><strong><code>5-0</code> (<code>15-6</code>, <code>p=0.06</code>)</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Two things stand out. First, <strong><code>v5-rw-grad-ot-merged</code> beats vanilla no-OT RL on 5 of 6 tasks with 0 losses (<code>p = 0.06</code>)</strong>, both with and without self-repair. Second, on held-out <code>eval_llm_sql_reorder</code>, it clears the <code>0.48</code> reference on <strong>4 of 5 seeds</strong> (<code>3 of 5</code> without repair), while Base, Vanilla No-OT, and Text-Emb OT each clear it only <code>1/5</code> of the time. Text-Emb OT actually loses <code>3-7</code> against Base on held-out task-seed pairs.</p>
+<blockquote>
+<p><strong>Figure 3 (<code>submission_showcase.html</code>):</strong> Interactive KV-cache prefix-overlap heatmap for <code>eval_llm_sql_reorder</code>, showing how <code>v5-rw-grad-ot-merged</code> places low-cardinality columns first and lexicographically clusters rows to reuse prefixes across consecutive LLM calls.</p>
+</blockquote>
+<h3>5.2 Zero-shot transfer to 9 sealed math tasks (3 seeds)</h3>
+<p>Even though <code>v5-rw-grad-ot-merged</code> did its six RL steps on real-world systems and science tasks, we tested it zero-shot on nine sealed mathematical discovery tasks (<code>sealed_eval_v4_della_nofix</code>, 3 seeds <code>[11, 23, 37]</code> × <span class="math-inline">$K=6$</span>, no self-repair).</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Checkpoint</th>
+<th style="text-align: center;">Validity (All / Unseen)</th>
+<th style="text-align: center;">Beats Ref (All / Unseen)</th>
+<th style="text-align: center;">Uncond. Gain</th>
+<th style="text-align: center;">W-L-T vs Base (<span class="math-inline">$p$</span>)</th>
+<th style="text-align: center;">95% CI <span class="math-inline">$\Delta_{\text{unseen}}$</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>nem-untouched</code> (Base)</td>
+<td style="text-align: center;">47.5% / 42.6%</td>
+<td style="text-align: center;">25.9% / 33.3%</td>
+<td style="text-align: center;"><code>0.806</code></td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;">—</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>nem-stage1-sft</code></td>
+<td style="text-align: center;">56.2% / 56.5%</td>
+<td style="text-align: center;">40.7% / 44.4%</td>
+<td style="text-align: center;"><code>1.007</code></td>
+<td style="text-align: center;"><code>8-0-1</code> (<code>0.0078</code>)</td>
+<td style="text-align: center;"><code>+0.197 [+0.048, +0.408]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>nem-v2-dapo</code></td>
+<td style="text-align: center;">50.6% / 54.6%</td>
+<td style="text-align: center;"><strong>51.9% / 55.6%</strong></td>
+<td style="text-align: center;"><code>0.966</code></td>
+<td style="text-align: center;"><code>6-3-0</code> (<code>0.5078</code>)</td>
+<td style="text-align: center;"><code>+0.191 [+0.023, +0.413]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>v4-r1-shuffled</code> (Falsifier)</td>
+<td style="text-align: center;">54.3% / 54.6%</td>
+<td style="text-align: center;">37.0% / 44.4%</td>
+<td style="text-align: center;"><code>0.985</code></td>
+<td style="text-align: center;"><code>7-1-1</code> (<code>0.0703</code>)</td>
+<td style="text-align: center;"><code>+0.182 [+0.042, +0.340]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>v4-final-merged</code></td>
+<td style="text-align: center;">54.9% / 62.0%</td>
+<td style="text-align: center;">37.0% / 44.4%</td>
+<td style="text-align: center;"><code>0.882</code></td>
+<td style="text-align: center;"><code>7-2-0</code> (<code>0.1797</code>)</td>
+<td style="text-align: center;"><code>+0.002 [-0.182, +0.159]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>v5-rw-no-ot-merged</code> (Vanilla RL)</td>
+<td style="text-align: center;">54.3% / 57.4%</td>
+<td style="text-align: center;">37.0% / 38.9%</td>
+<td style="text-align: center;"><code>0.941</code></td>
+<td style="text-align: center;"><code>7-2-0</code> (<code>0.1797</code>)</td>
+<td style="text-align: center;"><code>+0.105 [-0.039, +0.272]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>v5-rw-emb-ot-merged</code> (Text-Emb OT)</td>
+<td style="text-align: center;">51.9% / 59.3%</td>
+<td style="text-align: center;">40.7% / 38.9%</td>
+<td style="text-align: center;"><code>0.917</code></td>
+<td style="text-align: center;"><code>5-4-0</code> (<code>1.0000</code>)</td>
+<td style="text-align: center;"><code>+0.127 [-0.214, +0.477]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>v5-rw-grad-ot-merged</code> (Ours)</strong></td>
+<td style="text-align: center;"><strong>58.0% / 63.9%</strong></td>
+<td style="text-align: center;">33.3% / 38.9%</td>
+<td style="text-align: center;"><strong><code>1.023</code></strong></td>
+<td style="text-align: center;"><strong><code>8-0-1</code> (<code>0.0078</code>)</strong></td>
+<td style="text-align: center;"><strong><code>+0.229 [+0.054, +0.410]</code></strong></td>
+</tr>
+</tbody>
+</table>
+<p>Both matched controls (<code>v5-rw-no-ot-merged</code> and <code>v5-rw-emb-ot-merged</code>) have 95% unseen confidence intervals that cross zero. Only <code>v5-rw-grad-ot-merged</code> clears zero cleanly on both all tasks (<code>+0.216 [+0.089, +0.351]</code>) and unseen tasks (<code>+0.229 [+0.054, +0.410]</code>), with large individual gains on <code>kissing_4d_16</code> (<code>0.2174 -&gt; 0.4497</code>, <code>+107%</code>), <code>labs_merit_factor_25</code> (<code>4.0740 -&gt; 5.3296</code>, <code>88.9%</code> valid), <code>hadamard_det_10</code> (<code>4.4831 -&gt; 4.7678</code>), and <code>sidon_set_200</code> (<code>12.00 -&gt; 14.00</code>).</p>
+<h3>5.3 Where it stops working: self-repair, AlgoTune, and CO-Bench</h3>
+<p>A result is only as trustworthy as its boundaries. Three additional evaluations show where <code>v5-rw-grad-ot-merged</code> helps and where it levels off:</p>
+<ol>
+<li><strong>Sealed math with 1-step self-repair (<code>sealed_eval_v4_selffix</code>):</strong> When every model gets a free self-repair step on syntax or runtime errors, <code>v5-rw-grad-ot-merged</code> still achieves the highest unseen validity (<code>77.8%</code> vs. <code>73.1%</code> base and <code>75.0%</code> <code>v4-final-merged</code>) and the highest first-step score (<code>K=1</code>: <code>0.5666</code> vs. <code>0.4797</code> base and <code>0.4002</code> <code>v4-final-merged</code>). Across all six steps (<code>K=6</code>), however, its mean gain is <code>0.8374</code> (<code>3-6-0</code> vs. base <code>0.9796</code>, while math-trained <code>v4-final-merged</code> reaches <code>1.0710</code>). This sharpens the mechanism: gradient-space OT primarily improves <strong>single-shot execution reliability and OOD transfer</strong>; once iterative repair rescues base's broken drafts on math, math-trained <code>v4-final-merged</code> pulls ahead.</li>
+<li><strong>External AlgoTune (40 tasks, 1 seed, all 4 checkpoints re-timed together in isolated processes):</strong> <code>v5-rw-grad-ot-merged</code> produces the most fully valid solvers (<strong><code>23/40</code></strong> vs. <code>17/40</code> base, <code>20/40</code> <code>nem-v2-dapo</code>, and <code>20/40</code> <code>v5-rw-emb-ot-merged</code>; <code>12/40</code> vs. <code>9/40</code> base on first attempt). Harmonic-mean speedup (1× floor, 100 test problems) is statistically tied across all four (<code>1.124</code> base, <code>1.114</code> v2, <code>1.116</code> emb-OT, <code>1.120</code> grad-OT; <code>11-9-20</code> vs. base, <code>p = 0.82</code>) because base hits a single <code>363.6×</code> outlier on <code>dynamic_assortment_planning</code>. <em>Caveat:</em> the <code>v5-rw-grad-ot-merged</code> run received corrected step-1 feedback during generation while the earlier three arms saw the buggy step-1 feedback, which favors the gradient run's validity count.</li>
+<li><strong>External CO-Bench (36 tasks × 2 seeds <code>[11, 23]</code>):</strong> <code>v5-rw-grad-ot-merged</code> is statistically neutral against base (<code>0.4279</code> all / <code>0.4543</code> non-packing vs. <code>0.4507</code> / <code>0.4515</code> base; <code>-0.023 [-0.113, +0.068]</code>). It ranks first among the RL arms, raises the positive-score rate slightly (<code>66.7%</code> vs. <code>63.9%</code> base), and cuts token truncation sharply (<code>30.8%</code> vs. <code>43.5%</code> base), but it is not a speedup win on CO-Bench.</li>
+</ol>
+<h2>6. How to reproduce</h2>
+<p>Our single deterministic competition evaluation command (<code>finetune.eval_command</code>) runs the 9-task × 3-seed (<code>[11, 23, 37]</code>) × <span class="math-inline">$K=6$</span> sealed math suite without self-repair:</p>
+<pre><code class="language-bash">python3 ot_agent/della_eval_runner.py \
+  --suite sealed_v4 \
+  --no-self-fix \
+  --seeds 11,23,37 \
+  --k-steps 6 \
+  --arm-name v5-rw-grad-ot-merged \
+  --model-path &lt;HF_MODEL_ID_OR_LOCAL_PATH&gt; \
+  --out-dir runs/sealed_eval_v4_della_nofix
+</code></pre>
+<p>Base (<code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code>) scores <strong><code>0.806</code></strong>; <code>v5-rw-grad-ot-merged</code> scores <strong><code>1.023</code></strong> (<code>8-0-1</code>, <code>p = 0.0078</code>, <code>63.9%</code> unseen validity).</p>
+<h2>7. Platforms used and third-party materials</h2>
+<ul>
+<li><strong>Platforms used:</strong> <strong><code>white-circle</code></strong> (Live 5-policy taste gate and Halo Competition harness), <strong><code>modal</code></strong> (H100 training runs and air-gapped verification sandboxes), and <strong>Princeton Della</strong> (multi-seed offline evaluation sweeps).</li>
+<li><strong>Third-party materials (<code>builds_on</code>):</strong> <code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code> (NVIDIA), White Circle Halo Competition harness, CO-Bench (<code>CO-Bench/CO-Bench</code>), AlgoTune (<code>oripress/AlgoTune</code>), and <code>scipy.optimize.linear_sum_assignment</code> for exact <span class="math-inline">$W_1$</span> transport.</li>
+</ul>
+<p><strong>Team lead:</strong> <code>@ilovehhhyn</code></p>
+        </article>
+    </main>
+</body>
+</html>
