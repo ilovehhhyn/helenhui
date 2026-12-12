@@ -2,7 +2,7 @@
 
 > Helen Hui is a Princeton University computer science undergraduate, class of 2028, researching continual learning, hardware-aware model design, scaling, and efficient inference.
 
-Self-described public information. Updated 2026-09-19.
+Self-described public information. Updated 2026-12-12.
 
 ## Profile
 
@@ -27,6 +27,7 @@ Self-described public information. Updated 2026-09-19.
 ## Research and technical writing
 
 - [blog: bets for 2027](https://helenhui.com/blog-bets-for-2027.html)
+- [blog: brain dump on tone](https://helenhui.com/blog-brain-dump-on-tone.html)
 - [helen's takes on hardware aware continual learning](https://helenhui.com/research-hardware-aware-continual-learning.html)
 - [blog: the intuition behind KL divergence in post-training](https://helenhui.com/research-kl-divergence.html)
 - [blog: LLMs today can never think like humans (and it's not a bad thing)](https://helenhui.com/blog-why-llms-cannot-think-like-humans.html)

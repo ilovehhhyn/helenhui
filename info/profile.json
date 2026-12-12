@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-09-19",
+  "updated_at": "2026-12-12",
   "url": "https://helenhui.com/info/",
   "api_url": "https://helenhui.com/info/profile.json",
   "source": {
@@ -84,6 +84,10 @@
     {
       "name": "blog: bets for 2027",
       "url": "https://helenhui.com/blog-bets-for-2027.html"
+    },
+    {
+      "name": "blog: brain dump on tone",
+      "url": "https://helenhui.com/blog-brain-dump-on-tone.html"
     },
     {
       "name": "helen's takes on hardware aware continual learning",
