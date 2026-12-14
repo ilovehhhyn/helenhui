@@ -88,12 +88,30 @@
             flex-direction: column;
             align-items: flex-start;
             gap: 8px;
-            width: max-content;
+            width: 350px;
+            box-sizing: border-box;
+            /* Show the wrapped title, seven 34px buttons, seven gaps and 20px of spacing. */
+            max-height: min(calc(var(--title-height, 50px) + 7 * 34px + 7 * 8px + 20px), 100dvh - 130px);
+            overflow-y: auto;
+            scrollbar-gutter: stable;
+            overscroll-behavior: contain;
             margin-top: 12px;
             padding: 14px;
             background-color: #ffffff;
             border: 1px solid #000000;
             border-radius: 12px;
+        }
+
+        .nav-links .nav-btn {
+            flex: none;
+            line-height: 16px;
+        }
+
+        .nav-links::-webkit-scrollbar { width: 10px; }
+        .nav-links::-webkit-scrollbar-thumb {
+            background: #888;
+            border: 2px solid white;
+            border-radius: 10px;
         }
 
         .nav-toggle:checked ~ .nav-links {
@@ -473,7 +491,6 @@
 
             .nav-links {
                 width: min(250px, calc(100vw - 32px));
-                box-sizing: border-box;
             }
 
             h1 { font-size: 2em; }
@@ -498,7 +515,6 @@
             .social-links { position: absolute; top: 46px; right: 0; gap: 6px; }
             .social-btn { padding: 0; }
             .hero { padding-top: 110px; padding-bottom: 180px; }
-            .nav-links { max-height: calc(100dvh - 130px); overflow-y: auto; }
 
             .tomato-animation {
                 width: 53px;
@@ -594,10 +610,10 @@
             <div class="research-projects">
                 <h2>research and blogs</h2>
                 <ul>
+                    <li><a href="https://gradient-compass-lab.lovable.app/" target="_blank" rel="noopener noreferrer">project: OT as reward signal, +13% than vanilla DAPO on unseen hard math problems</a></li>
                     <li><a href="blog-clocktowerbench-pro-max.html">project: alignment benchmarking via social game: clocktowerbench pro max aka spawn and prune your twins</a></li>
                     <li><a href="blog-bets-for-2027.html">blog: bets for 2027</a></li>
                     <li><a href="blog-brain-dump-on-tone.html">blog: brain dump on tone</a></li>
-                    <li><a href="https://gradient-compass-lab.lovable.app/" target="_blank" rel="noopener noreferrer">project: OT as reward signal, +13% than vanilla DAPO on unseen hard math problems</a></li>
                     <li><a href="blog-training-api.html">announcement: i made a fast and cute training api!</a></li>
                     <li><a href="research-hardware-aware-continual-learning.html">blog: helen's takes on hardware aware continual learning</a></li>
                     <li><a href="research-kl-divergence.html">blog: the intuition behind KL divergence in post-training</a></li>
@@ -629,6 +645,16 @@
     </div>
 
     <script>
+        const projectMenu = document.querySelector('.nav-links');
+        new ResizeObserver(([entry]) => {
+            if (entry.target.offsetHeight) {
+                projectMenu.style.setProperty('--title-height', entry.target.offsetHeight + 'px');
+            }
+        }).observe(projectMenu.querySelector('.long-title'));
+        document.getElementById('nav-toggle').addEventListener('change', () => {
+            projectMenu.scrollTop = 0;
+        });
+
         const projectsNote = document.querySelector('.projects-note');
         const bioObserver = new IntersectionObserver(([entry]) => {
             projectsNote.hidden = !entry.isIntersecting;
