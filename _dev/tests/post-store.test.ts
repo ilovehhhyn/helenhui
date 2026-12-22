@@ -13,7 +13,7 @@ import { sidecarAddress } from "../draft/src/server/server";
 import { startSidecar } from "../draft/src/server/server";
 import { postStore } from "../src/post-store";
 
-const POST = '<main>\n  <article>\n    <h1>title</h1>\n    <p class="byline">By Helen</p>\n    <p>First.</p>\n  </article>\n</main>\n';
+const POST = '<main>\n  <article>\n    <h1>title</h1>\n    <figure><img src="a.png" alt=""></figure>\n    <p>First.</p>\n  </article>\n</main>\n';
 const root = mkdtempSync(path.join(tmpdir(), "post-store-"));
 const { token, url } = sidecarAddress(root);
 

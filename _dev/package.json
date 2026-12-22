@@ -31,6 +31,7 @@
     "@tiptap/suggestion": "3.35.3",
     "hast-util-from-html": "2.1.0",
     "hast-util-minify-whitespace": "1.0.1",
+    "hast-util-phrasing": "3.0.1",
     "hast-util-to-html": "9.0.7",
     "hast-util-to-mdast": "10.1.4",
     "lucide-react": "1.94.0",
