@@ -1,10 +1,12 @@
 // Wraps each block of a served post in an element that carries its Markdown range, as the editor's client expects.
 
+import { hashSource } from "../draft/src/shared/hash";
 import type { WrapperFields } from "../draft/src/shared/wrapper";
 import { SAMPLES } from "../draft/src/shared/wrapper";
 import { wrapperAttributes } from "../draft/src/shared/wrapper";
 import type { Article } from "./article";
 import { renderArticle } from "./article";
+import { BLOCK_KEY } from "./served-blocks";
 
 // The client copies list and code styles from these hidden samples when the post has neither.
 const SAMPLES_HTML = `<div ${SAMPLES} hidden><ol><li>Item</li></ol><ul><li>Item</li></ul><pre><code>code</code></pre></div>`;
@@ -21,7 +23,8 @@ export function tagPost(article: Article, fields: readonly WrapperFields[]): str
       .map(([name, value]) => `${name}="${escapeAttribute(value)}"`)
       .join(" ");
     const { html, lead } = article.blocks[index] ?? { html: "", lead: "" };
-    return { html: `<div ${attributes} style="display:contents">${html}</div>`, lead };
+    const key = `${BLOCK_KEY}="${hashSource(html)}"`;
+    return { html: `<div ${attributes} ${key} style="display:contents">${html}</div>`, lead };
   });
   return renderArticle({ ...article, blocks, tail: SAMPLES_HTML + article.tail });
 }

@@ -5,6 +5,8 @@ import { fileBlocks } from "../draft/src/client/blocks";
 import { firstFile } from "../draft/src/client/blocks";
 import { SAMPLES } from "../draft/src/shared/wrapper";
 import { WRAPPER } from "../draft/src/shared/wrapper";
+import { BLOCK_KEY } from "./served-blocks";
+import { planRefresh } from "./served-blocks";
 
 declare global {
   interface Window {
@@ -15,6 +17,7 @@ declare global {
 
 // Well under the 3000 ms after which the vendored client gives up waiting and reloads the page.
 const REFRESH_INTERVAL_MS = 400;
+const TAG_NAMES = [WRAPPER.file, WRAPPER.start, WRAPPER.end, WRAPPER.type, WRAPPER.version];
 const SERVED_SELECTOR = `:scope > [${WRAPPER.file}], :scope > [${SAMPLES}]`;
 
 /** Polls the sidecar for the post's version and refreshes the page's blocks when they are behind it. */
@@ -48,7 +51,8 @@ async function refreshWhenBehind(): Promise<void> {
   }
 }
 
-// Elements the editor added (its open editor, a move preview) are not served blocks and stay in place.
+// Only the stretch of blocks that a save changed is replaced. Elements the editor added (its open editor,
+// a move preview) are not served blocks and are never touched.
 async function swapBlocks(): Promise<void> {
   const response = await fetch(location.href, { cache: "no-store" });
   if (!response.ok) {
@@ -60,12 +64,37 @@ async function swapBlocks(): Promise<void> {
   if (next === null || article === null) {
     throw new Error("the page and its served copy must both contain an <article>");
   }
-  const fresh = [...next.querySelectorAll(SERVED_SELECTOR)].map((element) =>
-    document.importNode(element, true),
-  );
-  for (const stale of article.querySelectorAll(SERVED_SELECTOR)) {
-    stale.remove();
+  const page = [...article.querySelectorAll(SERVED_SELECTOR)];
+  const fresh = [...next.querySelectorAll(SERVED_SELECTOR)];
+  const keyOf = (element: Element): string => element.getAttribute(BLOCK_KEY) ?? "";
+  const plan = planRefresh(page.map(keyOf), fresh.map(keyOf));
+  for (const [pageIndex, freshIndex] of plan.kept) {
+    copyTags(fresh[freshIndex], page[pageIndex]);
   }
-  article.append(...fresh);
-  await window.MathJax?.typesetPromise?.(fresh);
+  const inserted = plan.inserted.flatMap((index) => {
+    const element = fresh[index];
+    return element === undefined ? [] : [document.importNode(element, true)];
+  });
+  const anchor = plan.insertBefore === null ? null : (page[plan.insertBefore] ?? null);
+  for (const index of plan.removed) {
+    page[index]?.remove();
+  }
+  for (const element of inserted) {
+    article.insertBefore(element, anchor);
+  }
+  await window.MathJax?.typesetPromise?.(inserted);
+}
+
+// A kept block takes the fresh block's range and version. Its inline style stays, because the client hides
+// and shows blocks through it.
+function copyTags(from: Element | undefined, to: Element | undefined): void {
+  if (from === undefined || to === undefined) {
+    return;
+  }
+  for (const name of TAG_NAMES) {
+    const value = from.getAttribute(name);
+    if (value !== null) {
+      to.setAttribute(name, value);
+    }
+  }
 }

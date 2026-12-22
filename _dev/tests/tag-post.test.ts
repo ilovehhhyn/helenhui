@@ -9,7 +9,7 @@ import { htmlLineOfBlock } from "../src/tag-post";
 import { tagPost } from "../src/tag-post";
 import { sitePosts } from "./site-posts";
 
-const WRAPPER_OPEN = /<div data-draft-file="[^"]*" data-draft-start="\d+" data-draft-end="\d+" data-draft-type="\w+" data-draft-v="\w+" style="display:contents">/g;
+const WRAPPER_OPEN = /<div data-draft-file="[^"]*" data-draft-start="\d+" data-draft-end="\d+" data-draft-type="\w+" data-draft-v="\w+" data-post-block="\w+" style="display:contents">/g;
 const SAMPLES = /<div data-draft-samples hidden>.*?<\/pre><\/div>/;
 
 function tagged(file: string, html: string) {
@@ -41,7 +41,7 @@ it("every post of the site is served with one wrapper per block around unchanged
 });
 
 it("a block is tagged with the type the editor uses to decide whether it is editable", () => {
-  const html = '<article>\n<h1>t</h1>\n<p class="byline">b</p>\n<p>text</p>\n</article>';
+  const html = '<article>\n<h1>t</h1>\n<figure><img src="a.png" alt=""></figure>\n<p>text</p>\n</article>';
 
   const { fields } = tagged("post.html", html);
 
