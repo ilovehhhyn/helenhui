@@ -1,0 +1,59 @@
+{
+  "name": "helenhui-dev",
+  "private": true,
+  "description": "Dev-only in-page editor for the site's posts. GitHub Pages does not publish this folder.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "NODE_ENV=development VITE_CONFIG_NATIVE_IGNORE_WARNING=true vite --configLoader bundle",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.10.0",
+    "@floating-ui/react-dom": "2.1.10",
+    "@tiptap/core": "3.35.3",
+    "@tiptap/extension-bold": "3.35.3",
+    "@tiptap/extension-code": "3.35.3",
+    "@tiptap/extension-code-block": "3.35.3",
+    "@tiptap/extension-document": "3.35.3",
+    "@tiptap/extension-heading": "3.35.3",
+    "@tiptap/extension-italic": "3.35.3",
+    "@tiptap/extension-link": "3.35.3",
+    "@tiptap/extension-paragraph": "3.35.3",
+    "@tiptap/extension-text": "3.35.3",
+    "@tiptap/extension-typography": "3.35.3",
+    "@tiptap/extensions": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/suggestion": "3.35.3",
+    "hast-util-from-html": "2.1.0",
+    "hast-util-minify-whitespace": "1.0.1",
+    "hast-util-to-html": "9.0.7",
+    "hast-util-to-mdast": "10.1.4",
+    "lucide-react": "1.94.0",
+    "mdast-util-mdx": "3.0.0",
+    "mdast-util-mdx-jsx": "3.2.2",
+    "mdast-util-to-hast": "13.2.2",
+    "mdast-util-to-markdown": "2.2.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remark-mdx": "3.1.1",
+    "remark-parse": "11.0.0",
+    "remark-smartypants": "3.1.0",
+    "unified": "11.0.5",
+    "vfile": "6.0.3",
+    "vite": "8.4.5"
+  },
+  "devDependencies": {
+    "@types/hast": "3.0.5",
+    "@types/mdast": "4.0.4",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
