@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    // The vendored editor compiles under `strict` only; stricter index and return checks fail inside it.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": ["node", "vite/client"],
+    "paths": {
+      "central-icons/*": ["./src/central-icons.tsx"]
+    },
+    "noEmit": true
+  },
+  "include": ["src", "tests", "draft/src", "draft/tests", "vite.config.ts", "vitest.config.ts"]
+}
