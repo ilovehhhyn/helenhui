@@ -16,15 +16,31 @@ export interface Sidecar {
   url: string;
 }
 
+/** The files the sidecar may edit: where they live, which paths qualify, and how they are stored. */
+export interface SourceFiles {
+  pattern: RegExp;
+  root: string;
+  store: FileStore;
+}
+
+/** The MDX files under `root`, read and written as they are on disk. */
+export function mdxFiles(root: string): SourceFiles {
+  return { pattern: /\.mdx?$/, root, store: fileStore(root) };
+}
+
 export function sidecarAddress(root: string): Sidecar {
   const port = 20_000 + (Number.parseInt(hashSource(root).slice(0, 6), 16) % 20_000);
   return { token: persistentToken(root), url: `http://127.0.0.1:${port}` };
 }
 
-export async function startSidecar(root: string, options: DraftOptions): Promise<void> {
+export async function startSidecar(
+  root: string,
+  options: DraftOptions,
+  files: SourceFiles = mdxFiles(root),
+): Promise<void> {
   const { url, token } = sidecarAddress(root);
   const port = Number(new URL(url).port);
-  if (await listen(port, root, token, options)) {
+  if (await listen(port, root, token, options, files)) {
     return;
   }
   if (await isOurs(url, root)) {
@@ -65,9 +81,11 @@ function listen(
   root: string,
   token: string,
   options: DraftOptions,
+  files: SourceFiles,
 ): Promise<boolean> {
   const context: Context = {
-    history: new EditHistory(fileStore(root)),
+    files,
+    history: new EditHistory(files.store),
     options,
     root,
     token,
@@ -90,6 +108,7 @@ function listen(
 }
 
 interface Context {
+  files: SourceFiles;
   history: EditHistory;
   options: DraftOptions;
   root: string;
@@ -153,7 +172,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, context: Contex
       return send(res, 204);
 
     case "GET /source": {
-      const file = resolveFile(context.root, url.searchParams.get("file"));
+      const file = resolveFile(context.files, url.searchParams.get("file"));
       return send(res, 200, await context.history.source(file));
     }
 
@@ -164,18 +183,18 @@ async function handle(req: IncomingMessage, res: ServerResponse, context: Contex
         intent: Intent;
         group?: string;
       };
-      const file = resolveFile(context.root, body.file);
+      const file = resolveFile(context.files, body.file);
       return reply(res, await context.history.edit(file, body.hash, body.intent, body.group));
     }
 
     case "POST /undo": {
       const body = JSON.parse(await readBody(req, 10_000)) as { file: string };
-      return reply(res, await context.history.undo(resolveFile(context.root, body.file)));
+      return reply(res, await context.history.undo(resolveFile(context.files, body.file)));
     }
 
     case "POST /redo": {
       const body = JSON.parse(await readBody(req, 10_000)) as { file: string };
-      return reply(res, await context.history.redo(resolveFile(context.root, body.file)));
+      return reply(res, await context.history.redo(resolveFile(context.files, body.file)));
     }
 
     case "GET /changes":
@@ -206,7 +225,10 @@ function reply(res: ServerResponse, outcome: Outcome) {
   return send(res, outcome.reason === "conflict" ? 409 : 404, outcome);
 }
 
-function resolveFile(root: string, file: string | null | undefined): string {
+function resolveFile(
+  { pattern, root }: SourceFiles,
+  file: string | null | undefined,
+): string {
   if (!file) {
     throw new Error("Missing file.");
   }
@@ -214,7 +236,7 @@ function resolveFile(root: string, file: string | null | undefined): string {
   const inside = resolved.startsWith(root + path.sep);
   if (
     !inside ||
-    !/\.mdx?$/.test(resolved) ||
+    !pattern.test(resolved) ||
     resolved.includes(`${path.sep}node_modules${path.sep}`)
   ) {
     throw new Error(`Refusing to touch ${file}.`);

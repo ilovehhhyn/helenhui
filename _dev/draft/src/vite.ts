@@ -1,6 +1,11 @@
 import type { Plugin } from "vite";
 import remarkDraft from "./remark";
-import { type DraftOptions, sidecarAddress, startSidecar } from "./server/server";
+import {
+  type DraftOptions,
+  type SourceFiles,
+  sidecarAddress,
+  startSidecar,
+} from "./server/server";
 
 export type { DraftOptions } from "./server/server";
 
@@ -24,7 +29,7 @@ const devServerOnly: Plugin["apply"] = (_, { command }) =>
   command === "serve" && process.env.NODE_ENV === "development";
 
 /** Starts the file-writing sidecar under `vite dev` and hands the client its address. */
-export function draft(options: DraftOptions = {}): Plugin {
+export function draft(options: DraftOptions = {}, files?: SourceFiles): Plugin {
   return {
     name: "draft",
     apply: devServerOnly,
@@ -32,7 +37,7 @@ export function draft(options: DraftOptions = {}): Plugin {
       serving = true;
       const root = process.cwd();
       const { url, token } = sidecarAddress(root);
-      await startSidecar(root, options);
+      await startSidecar(root, options, files);
       return {
         define: {
           "process.env.DRAFT_TOKEN": JSON.stringify(token),
