@@ -6,6 +6,12 @@
       "runtimeExecutable": "python3",
       "runtimeArgs": ["-m", "http.server", "8742"],
       "port": 8742
+    },
+    {
+      "name": "draft",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "_dev", "run", "dev"],
+      "port": 8743
     }
   ]
 }
